@@ -5,286 +5,52 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Redis分布式锁演示 - 草稿管理系统</title>
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            min-height: 100vh;
-            padding: 20px;
-        }
-
-        .container {
-            max-width: 1200px;
-            margin: 0 auto;
-        }
-
-        .header {
-            text-align: center;
-            color: white;
-            margin-bottom: 30px;
-        }
-
-        .header h1 {
-            font-size: 2.5em;
-            margin-bottom: 10px;
-        }
-
-        .header p {
-            font-size: 1.2em;
-            opacity: 0.9;
-        }
-
-        .user-selector {
-            background: white;
-            border-radius: 10px;
-            padding: 20px;
-            margin-bottom: 20px;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
-        }
-
-        .user-selector label {
-            font-weight: bold;
-            margin-right: 10px;
-        }
-
-        .user-selector select {
-            padding: 10px 15px;
-            border: 2px solid #667eea;
-            border-radius: 5px;
-            font-size: 16px;
-            cursor: pointer;
-        }
-
-        .main-content {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 20px;
-        }
-
-        .panel {
-            background: white;
-            border-radius: 10px;
-            padding: 25px;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
-        }
-
-        .panel h2 {
-            color: #667eea;
-            margin-bottom: 20px;
-            font-size: 1.5em;
-        }
-
-        .form-group {
-            margin-bottom: 15px;
-        }
-
-        .form-group label {
-            display: block;
-            margin-bottom: 5px;
-            font-weight: bold;
-            color: #333;
-        }
-
-        .form-group input,
-        .form-group textarea {
-            width: 100%;
-            padding: 10px;
-            border: 2px solid #ddd;
-            border-radius: 5px;
-            font-size: 14px;
-            transition: border-color 0.3s;
-        }
-
-        .form-group input:focus,
-        .form-group textarea:focus {
-            outline: none;
-            border-color: #667eea;
-        }
-
-        .form-group textarea {
-            min-height: 120px;
-            resize: vertical;
-        }
-
-        .btn {
-            padding: 10px 20px;
-            border: none;
-            border-radius: 5px;
-            font-size: 14px;
-            cursor: pointer;
-            transition: all 0.3s;
-            font-weight: bold;
-        }
-
-        .btn-primary {
-            background: #667eea;
-            color: white;
-        }
-
-        .btn-primary:hover {
-            background: #5568d3;
-            transform: translateY(-2px);
-            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
-        }
-
-        .btn-success {
-            background: #48bb78;
-            color: white;
-        }
-
-        .btn-success:hover {
-            background: #38a169;
-        }
-
-        .btn-warning {
-            background: #ed8936;
-            color: white;
-        }
-
-        .btn-warning:hover {
-            background: #dd6b20;
-        }
-
-        .btn-danger {
-            background: #f56565;
-            color: white;
-        }
-
-        .btn-danger:hover {
-            background: #e53e3e;
-        }
-
-        .btn:disabled {
-            opacity: 0.5;
-            cursor: not-allowed;
-        }
-
-        .draft-list {
-            max-height: 500px;
-            overflow-y: auto;
-        }
-
-        .draft-item {
-            background: #f7fafc;
-            border-left: 4px solid #667eea;
-            padding: 15px;
-            margin-bottom: 15px;
-            border-radius: 5px;
-            transition: all 0.3s;
-        }
-
-        .draft-item:hover {
-            background: #edf2f7;
-            transform: translateX(5px);
-        }
-
-        .draft-item.locked {
-            border-left-color: #f56565;
-            background: #fff5f5;
-        }
-
-        .draft-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 10px;
-        }
-
-        .draft-title {
-            font-weight: bold;
-            font-size: 16px;
-            color: #2d3748;
-        }
-
-        .draft-status {
-            padding: 4px 12px;
-            border-radius: 12px;
-            font-size: 12px;
-            font-weight: bold;
-        }
-
-        .status-available {
-            background: #c6f6d5;
-            color: #22543d;
-        }
-
-        .status-locked {
-            background: #fed7d7;
-            color: #742a2a;
-        }
-
-        .draft-content {
-            color: #4a5568;
-            margin-bottom: 10px;
-            font-size: 14px;
-            line-height: 1.5;
-        }
-
-        .draft-meta {
-            font-size: 12px;
-            color: #718096;
-        }
-
-        .draft-actions {
-            display: flex;
-            gap: 10px;
-            margin-top: 10px;
-        }
-
-        .draft-actions .btn {
-            padding: 6px 12px;
-            font-size: 12px;
-        }
-
-        .message {
-            padding: 15px;
-            border-radius: 5px;
-            margin-bottom: 15px;
-            font-weight: bold;
-        }
-
-        .message-success {
-            background: #c6f6d5;
-            color: #22543d;
-            border-left: 4px solid #48bb78;
-        }
-
-        .message-error {
-            background: #fed7d7;
-            color: #742a2a;
-            border-left: 4px solid #f56565;
-        }
-
-        .editor-panel {
-            grid-column: 1 / -1;
-        }
-
-        .editor-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 20px;
-        }
-
-        .editor-actions {
-            display: flex;
-            gap: 10px;
-        }
-
-        .hidden {
-            display: none;
-        }
-
-        @media (max-width: 768px) {
-            .main-content {
-                grid-template-columns: 1fr;
-            }
-        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; padding: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .header { text-align: center; color: white; margin-bottom: 30px; }
+        .header h1 { font-size: 2.5em; margin-bottom: 10px; }
+        .header p { font-size: 1.2em; opacity: 0.9; }
+        .user-selector { background: white; border-radius: 10px; padding: 20px; margin-bottom: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+        .user-selector label { font-weight: bold; margin-right: 10px; }
+        .user-selector select { padding: 10px 15px; border: 2px solid #667eea; border-radius: 5px; font-size: 16px; cursor: pointer; }
+        .main-content { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .panel { background: white; border-radius: 10px; padding: 25px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+        .panel h2 { color: #667eea; margin-bottom: 20px; font-size: 1.5em; }
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; margin-bottom: 5px; font-weight: bold; color: #333; }
+        .form-group input, .form-group textarea { width: 100%; padding: 10px; border: 2px solid #ddd; border-radius: 5px; font-size: 14px; transition: border-color 0.3s; }
+        .form-group input:focus, .form-group textarea:focus { outline: none; border-color: #667eea; }
+        .form-group textarea { min-height: 120px; resize: vertical; }
+        .btn { padding: 10px 20px; border: none; border-radius: 5px; font-size: 14px; cursor: pointer; transition: all 0.3s; font-weight: bold; }
+        .btn-primary { background: #667eea; color: white; }
+        .btn-primary:hover { background: #5568d3; transform: translateY(-2px); box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4); }
+        .btn-success { background: #48bb78; color: white; }
+        .btn-success:hover { background: #38a169; }
+        .btn-warning { background: #ed8936; color: white; }
+        .btn-warning:hover { background: #dd6b20; }
+        .btn-danger { background: #f56565; color: white; }
+        .btn-danger:hover { background: #e53e3e; }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .draft-list { max-height: 500px; overflow-y: auto; }
+        .draft-item { background: #f7fafc; border-left: 4px solid #667eea; padding: 15px; margin-bottom: 15px; border-radius: 5px; transition: all 0.3s; }
+        .draft-item:hover { background: #edf2f7; transform: translateX(5px); }
+        .draft-item.locked { border-left-color: #f56565; background: #fff5f5; }
+        .draft-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+        .draft-title { font-weight: bold; font-size: 16px; color: #2d3748; }
+        .draft-status { padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: bold; }
+        .status-available { background: #c6f6d5; color: #22543d; }
+        .status-locked { background: #fed7d7; color: #742a2a; }
+        .draft-content { color: #4a5568; margin-bottom: 10px; font-size: 14px; line-height: 1.5; }
+        .draft-meta { font-size: 12px; color: #718096; }
+        .draft-actions { display: flex; gap: 10px; margin-top: 10px; }
+        .draft-actions .btn { padding: 6px 12px; font-size: 12px; }
+        .message { padding: 15px; border-radius: 5px; margin-bottom: 15px; font-weight: bold; }
+        .message-success { background: #c6f6d5; color: #22543d; border-left: 4px solid #48bb78; }
+        .message-error { background: #fed7d7; color: #742a2a; border-left: 4px solid #f56565; }
+        .form-actions { display: flex; gap: 10px; }
+        .hidden { display: none; }
+        @media (max-width: 768px) { .main-content { grid-template-columns: 1fr; } }
     </style>
 </head>
 <body>
@@ -305,18 +71,21 @@
 
         <div class="main-content">
             <div class="panel">
-                <h2>📝 创建新草稿</h2>
-                <div id="createMessage"></div>
-                <form id="createForm">
+                <h2 id="formTitle">📝 创建新草稿</h2>
+                <div id="formMessage"></div>
+                <form id="mainForm">
                     <div class="form-group">
-                        <label for="newTitle">标题</label>
-                        <input type="text" id="newTitle" placeholder="请输入草稿标题" required>
+                        <label for="draftTitle">标题</label>
+                        <input type="text" id="draftTitle" placeholder="请输入草稿标题" required>
                     </div>
                     <div class="form-group">
-                        <label for="newContent">内容</label>
-                        <textarea id="newContent" placeholder="请输入草稿内容" required></textarea>
+                        <label for="draftContent">内容</label>
+                        <textarea id="draftContent" placeholder="请输入草稿内容" required></textarea>
                     </div>
-                    <button type="submit" class="btn btn-primary">创建草稿</button>
+                    <div class="form-actions">
+                        <button type="submit" id="submitButton" class="btn btn-primary">创建草稿</button>
+                        <button type="button" id="cancelButton" class="btn btn-warning hidden" onclick="cancelEdit()">取消编辑</button>
+                    </div>
                 </form>
             </div>
 
@@ -327,31 +96,20 @@
                     <p style="text-align: center; color: #718096;">暂无草稿</p>
                 </div>
             </div>
-
-            <div class="panel editor-panel hidden" id="editorPanel">
-                <div class="editor-header">
-                    <h2>✏️ 编辑草稿</h2>
-                    <div class="editor-actions">
-                        <button class="btn btn-success" onclick="saveDraft()">保存</button>
-                        <button class="btn btn-warning" onclick="unlockDraft()">解锁并退出</button>
-                    </div>
-                </div>
-                <div id="editorMessage"></div>
-                <div class="form-group">
-                    <label for="editTitle">标题</label>
-                    <input type="text" id="editTitle">
-                </div>
-                <div class="form-group">
-                    <label for="editContent">内容</label>
-                    <textarea id="editContent" style="min-height: 200px;"></textarea>
-                </div>
-            </div>
         </div>
     </div>
 
     <script>
         const API_BASE = 'http://localhost:8080/api/drafts';
         let currentDraftId = null;
+
+        // --- DOM Elements ---
+        const formTitleEl = document.getElementById('formTitle');
+        const mainFormEl = document.getElementById('mainForm');
+        const draftTitleEl = document.getElementById('draftTitle');
+        const draftContentEl = document.getElementById('draftContent');
+        const submitButtonEl = document.getElementById('submitButton');
+        const cancelButtonEl = document.getElementById('cancelButton');
 
         function getCurrentUser() {
             return document.getElementById('currentUser').value;
@@ -362,30 +120,59 @@
             el.innerHTML = `<div class="message ${isError ? 'message-error' : 'message-success'}">${message}</div>`;
             setTimeout(() => el.innerHTML = '', 3000);
         }
+        
+        function resetFormToCreateMode() {
+            currentDraftId = null;
+            mainFormEl.reset();
+            formTitleEl.innerText = '📝 创建新草稿';
+            submitButtonEl.innerText = '创建草稿';
+            cancelButtonEl.classList.add('hidden');
+        }
 
-        async function createDraft(e) {
+        async function submitForm(e) {
             e.preventDefault();
             const userId = getCurrentUser();
-            const title = document.getElementById('newTitle').value;
-            const content = document.getElementById('newContent').value;
+            const title = draftTitleEl.value;
+            const content = draftContentEl.value;
 
-            try {
-                const response = await fetch(API_BASE, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ userId, title, content })
-                });
-
-                const result = await response.json();
-                if (result.success) {
-                    showMessage('createMessage', '草稿创建成功!');
-                    document.getElementById('createForm').reset();
-                    loadDrafts();
-                } else {
-                    showMessage('createMessage', result.message, true);
+            // If currentDraftId exists, we are in EDIT mode, otherwise CREATE mode
+            if (currentDraftId) {
+                // --- UPDATE LOGIC ---
+                try {
+                    const response = await fetch(`${API_BASE}/${currentDraftId}?userId=${userId}`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ title, content })
+                    });
+                    const result = await response.json();
+                    if (result.success) {
+                        showMessage('formMessage', '草稿更新成功!');
+                        await unlockDraft(currentDraftId); // Unlock after successful save
+                    } else {
+                        showMessage('formMessage', result.message, true);
+                    }
+                } catch (error) {
+                    showMessage('formMessage', '更新失败: ' + error.message, true);
                 }
-            } catch (error) {
-                showMessage('createMessage', '创建失败: ' + error.message, true);
+            } else {
+                // --- CREATE LOGIC ---
+                try {
+                    const response = await fetch(API_BASE, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ userId, title, content })
+                    });
+                    const result = await response.json();
+                    if (result.success) {
+                        showMessage('formMessage', '草稿创建成功!');
+                        mainFormEl.reset();
+                        loadDrafts();
+                    } else {
+                        showMessage('formMessage', result.message, true);
+                    }
+                } catch (error) {
+                    showMessage('formMessage', '创建失败: ' + error.message, true);
+                }
             }
         }
 
@@ -393,131 +180,100 @@
             try {
                 const response = await fetch(API_BASE);
                 const result = await response.json();
+                if (!result.success) return;
 
-                if (result.success) {
-                    const drafts = result.data;
-                    const listEl = document.getElementById('draftList');
+                const drafts = result.data;
+                const listEl = document.getElementById('draftList');
+                if (drafts.length === 0) {
+                    listEl.innerHTML = '<p style="text-align: center; color: #718096;">暂无草稿</p>';
+                    return;
+                }
 
-                    if (drafts.length === 0) {
-                        listEl.innerHTML = '<p style="text-align: center; color: #718096;">暂无草稿</p>';
-                        return;
-                    }
-
-                    listEl.innerHTML = drafts.map(draft => `
-                        <div class="draft-item ${draft.lockedBy ? 'locked' : ''}">
-                            <div class="draft-header">
-                                <div class="draft-title">${draft.title}</div>
-                                <div class="draft-status ${draft.lockedBy ? 'status-locked' : 'status-available'}">
-                                    ${draft.lockedBy ? '🔒 锁定中' : '✅ 可编辑'}
-                                </div>
-                            </div>
-                            <div class="draft-content">${draft.content}</div>
-                            <div class="draft-meta">
-                                作者: ${draft.userId} | 
-                                ${draft.lockedBy ? '锁定者: ' + draft.lockedBy + ' | ' : ''}
-                                更新时间: ${new Date(draft.updateTime).toLocaleString()}
-                            </div>
-                            <div class="draft-actions">
-                                <button class="btn btn-primary" onclick="editDraft('${draft.id}')" 
-                                    ${draft.lockedBy && draft.lockedBy !== getCurrentUser() ? 'disabled' : ''}>
-                                    ${draft.lockedBy ? '正在编辑' : '编辑'}
-                                </button>
-                                <button class="btn btn-danger" onclick="deleteDraft('${draft.id}')"
-                                    ${draft.userId !== getCurrentUser() ? 'disabled' : ''}>
-                                    删除
-                                </button>
+                listEl.innerHTML = drafts.map(draft => `
+                    <div class="draft-item ${draft.lockedBy ? 'locked' : ''}">
+                        <div class="draft-header">
+                            <div class="draft-title">${draft.title}</div>
+                            <div class="draft-status ${draft.lockedBy ? 'status-locked' : 'status-available'}">
+                                ${draft.lockedBy ? '🔒 锁定中' : '✅ 可编辑'}
                             </div>
                         </div>
-                    `).join('');
-                }
+                        <div class="draft-content">${draft.content.substring(0, 100)}${draft.content.length > 100 ? '...' : ''}</div>
+                        <div class="draft-meta">
+                            作者: ${draft.userId} | 
+                            ${draft.lockedBy ? '锁定者: ' + draft.lockedBy + ' | ' : ''}
+                            更新时间: ${new Date(draft.updateTime).toLocaleString()}
+                        </div>
+                        <div class="draft-actions">
+                            <button class="btn btn-primary" onclick="switchToEditMode('${draft.id}')" 
+                                ${draft.lockedBy && draft.lockedBy !== getCurrentUser() ? 'disabled' : ''}>
+                                ${draft.lockedBy === getCurrentUser() ? '正在编辑' : '编辑'}
+                            </button>
+                            <button class="btn btn-danger" onclick="deleteDraft('${draft.id}')"
+                                ${draft.lockedBy ? 'disabled' : ''}>
+                                删除
+                            </button>
+                        </div>
+                    </div>
+                `).join('');
             } catch (error) {
                 console.error('加载草稿失败:', error);
             }
         }
 
-        async function editDraft(draftId) {
+        async function switchToEditMode(draftId) {
             const userId = getCurrentUser();
-
             try {
-                const response = await fetch(`${API_BASE}/${draftId}/lock?userId=${userId}`, {
-                    method: 'POST'
-                });
-
+                const response = await fetch(`${API_BASE}/${draftId}/lock?userId=${userId}`, { method: 'POST' });
                 const result = await response.json();
+
                 if (result.success) {
                     currentDraftId = draftId;
                     const draft = result.data;
-                    document.getElementById('editTitle').value = draft.title;
-                    document.getElementById('editContent').value = draft.content;
-                    document.getElementById('editorPanel').classList.remove('hidden');
-                    showMessage('editorMessage', '草稿已锁定,可以开始编辑');
-                    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+                    
+                    // Populate the form with draft data
+                    draftTitleEl.value = draft.title;
+                    draftContentEl.value = draft.content;
+
+                    // Update UI to edit mode
+                    formTitleEl.innerText = '✏️ 编辑草稿';
+                    submitButtonEl.innerText = '💾 更新草稿';
+                    cancelButtonEl.classList.remove('hidden');
+
+                    showMessage('formMessage', '草稿已锁定, 请开始编辑.');
+                    formTitleEl.scrollIntoView({ behavior: 'smooth' });
                 } else {
                     alert(result.message);
+                    loadDrafts(); // Refresh list to show correct lock status
                 }
             } catch (error) {
                 alert('锁定失败: ' + error.message);
             }
         }
-
-        async function saveDraft() {
+        
+        async function cancelEdit() {
             if (!currentDraftId) return;
-
-            const userId = getCurrentUser();
-            const title = document.getElementById('editTitle').value;
-            const content = document.getElementById('editContent').value;
-
-            try {
-                const response = await fetch(`${API_BASE}/${currentDraftId}?userId=${userId}`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ title, content })
-                });
-
-                const result = await response.json();
-                if (result.success) {
-                    showMessage('editorMessage', '保存成功!');
-                    loadDrafts();
-                } else {
-                    showMessage('editorMessage', result.message, true);
-                }
-            } catch (error) {
-                showMessage('editorMessage', '保存失败: ' + error.message, true);
-            }
+            await unlockDraft(currentDraftId);
         }
 
-        async function unlockDraft() {
-            if (!currentDraftId) return;
-
+        async function unlockDraft(draftId) {
+            if (!draftId) return;
             const userId = getCurrentUser();
-
             try {
-                const response = await fetch(`${API_BASE}/${currentDraftId}/unlock?userId=${userId}`, {
-                    method: 'POST'
-                });
-
-                const result = await response.json();
-                if (result.success) {
-                    showMessage('editorMessage', '草稿已解锁');
-                    currentDraftId = null;
-                    document.getElementById('editorPanel').classList.add('hidden');
-                    loadDrafts();
-                }
+                await fetch(`${API_BASE}/${draftId}/unlock?userId=${userId}`, { method: 'POST' });
+                // No matter what, reset the form and reload drafts
             } catch (error) {
-                alert('解锁失败: ' + error.message);
+                console.error('解锁失败 (可能已自动过期):', error.message);
+            } finally {
+                resetFormToCreateMode();
+                loadDrafts();
             }
         }
 
         async function deleteDraft(draftId) {
             if (!confirm('确定要删除这个草稿吗?')) return;
-
             const userId = getCurrentUser();
-
             try {
-                const response = await fetch(`${API_BASE}/${draftId}?userId=${userId}`, {
-                    method: 'DELETE'
-                });
-
+                const response = await fetch(`${API_BASE}/${draftId}?userId=${userId}`, { method: 'DELETE' });
                 const result = await response.json();
                 if (result.success) {
                     loadDrafts();
@@ -529,14 +285,18 @@
             }
         }
 
-        document.getElementById('createForm').addEventListener('submit', createDraft);
+        // --- Event Listeners ---
+        mainFormEl.addEventListener('submit', submitForm);
+
         document.getElementById('currentUser').addEventListener('change', () => {
+            // If user switches while editing, cancel the edit
             if (currentDraftId) {
-                unlockDraft();
+                cancelEdit();
             }
             loadDrafts();
         });
 
+        // --- Initial Load ---
         loadDrafts();
         setInterval(loadDrafts, 5000);
     </script>
