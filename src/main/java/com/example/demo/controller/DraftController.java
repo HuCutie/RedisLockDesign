@@ -2,6 +2,8 @@ package com.example.demo.controller;
 
 import com.example.demo.model.Draft;
 import com.example.demo.service.DraftService;
+import com.example.demo.service.LockService;
+
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -17,6 +19,7 @@ import java.util.Map;
 public class DraftController {
 
     private final DraftService draftService;
+    private LockService lockService;
 
     public DraftController(DraftService draftService) {
         this.draftService = draftService;
@@ -81,7 +84,7 @@ public class DraftController {
     }
 
     /**
-     * 更新草稿
+     * 更新草稿(支持自动保存)
      */
     @PutMapping("/{draftId}")
     public ResponseEntity<Map<String, Object>> updateDraft(
@@ -95,6 +98,36 @@ public class DraftController {
             return ResponseEntity.ok(success("草稿更新成功", updated));
         } catch (Exception e) {
             log.error("更新草稿失败", e);
+            return ResponseEntity.badRequest().body(error(e.getMessage()));
+        }
+    }
+
+    /**
+     * 发布草稿(加锁防止重复提交)
+     */
+    @PostMapping("/{draftId}/publish")
+    public ResponseEntity<Map<String, Object>> publishDraft(
+            @PathVariable String draftId,
+            @RequestParam String userId) {
+        try {
+            Draft published = draftService.publishDraft(draftId, userId);
+            return ResponseEntity.ok(success("草稿已发布", published));
+        } catch (Exception e) {
+            log.error("发布草稿失败", e);
+            return ResponseEntity.badRequest().body(error(e.getMessage()));
+        }
+    }
+
+    /**
+     * 获取用户最新未发布草稿
+     */
+    @GetMapping("/user/{userId}/latest-unpublished")
+    public ResponseEntity<Map<String, Object>> getLatestUnpublishedDraft(@PathVariable String userId) {
+        try {
+            Draft draft = draftService.getLatestUnpublishedDraft(userId);
+            return ResponseEntity.ok(success("获取成功", draft));
+        } catch (Exception e) {
+            log.error("获取最新草稿失败", e);
             return ResponseEntity.badRequest().body(error(e.getMessage()));
         }
     }
@@ -137,7 +170,7 @@ public class DraftController {
     @GetMapping("/{draftId}/lock-status")
     public ResponseEntity<Map<String, Object>> checkLockStatus(@PathVariable String draftId) {
         try {
-            boolean locked = draftService.isDraftLocked(draftId);
+            boolean locked = lockService.isLocked(draftId);
             Map<String, Object> data = new HashMap<>();
             data.put("locked", locked);
             return ResponseEntity.ok(success("获取锁状态成功", data));
@@ -160,5 +193,12 @@ public class DraftController {
         result.put("success", false);
         result.put("message", message);
         return result;
+    }
+
+    /**
+     * 检查草稿是否被锁定
+     */
+    public boolean isDraftLocked(String draftId) {
+        return lockService.isLocked(draftId);
     }
 }

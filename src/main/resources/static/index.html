@@ -3,301 +3,452 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Redis分布式锁演示 - 草稿管理系统</title>
+    <title>表单自动保存 - 防止异地登录数据丢失</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; padding: 20px; }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
         .container { max-width: 1200px; margin: 0 auto; }
-        .header { text-align: center; color: white; margin-bottom: 30px; }
+        
+        .header {
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+        }
+        
         .header h1 { font-size: 2.5em; margin-bottom: 10px; }
         .header p { font-size: 1.2em; opacity: 0.9; }
-        .user-selector { background: white; border-radius: 10px; padding: 20px; margin-bottom: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
-        .user-selector label { font-weight: bold; margin-right: 10px; }
-        .user-selector select { padding: 10px 15px; border: 2px solid #667eea; border-radius: 5px; font-size: 16px; cursor: pointer; }
-        .main-content { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-        .panel { background: white; border-radius: 10px; padding: 25px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
-        .panel h2 { color: #667eea; margin-bottom: 20px; font-size: 1.5em; }
+        
+        .user-selector {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .auto-save-indicator {
+            color: #718096;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .auto-save-indicator.saving { color: #ed8936; }
+        .auto-save-indicator.saved { color: #48bb78; }
+        
+        .main-content {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        
+        .panel {
+            background: white;
+            border-radius: 10px;
+            padding: 25px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+        }
+        
+        .panel h2 { color: #667eea; margin-bottom: 20px; }
+        
         .form-group { margin-bottom: 15px; }
-        .form-group label { display: block; margin-bottom: 5px; font-weight: bold; color: #333; }
-        .form-group input, .form-group textarea { width: 100%; padding: 10px; border: 2px solid #ddd; border-radius: 5px; font-size: 14px; transition: border-color 0.3s; }
-        .form-group input:focus, .form-group textarea:focus { outline: none; border-color: #667eea; }
-        .form-group textarea { min-height: 120px; resize: vertical; }
-        .btn { padding: 10px 20px; border: none; border-radius: 5px; font-size: 14px; cursor: pointer; transition: all 0.3s; font-weight: bold; }
+        .form-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #333;
+        }
+        
+        .form-group input,
+        .form-group textarea {
+            width: 100%;
+            padding: 10px;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+        
+        .form-group textarea { min-height: 200px; resize: vertical; }
+        
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            font-size: 14px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.3s;
+        }
+        
         .btn-primary { background: #667eea; color: white; }
-        .btn-primary:hover { background: #5568d3; transform: translateY(-2px); box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4); }
         .btn-success { background: #48bb78; color: white; }
-        .btn-success:hover { background: #38a169; }
         .btn-warning { background: #ed8936; color: white; }
-        .btn-warning:hover { background: #dd6b20; }
         .btn-danger { background: #f56565; color: white; }
-        .btn-danger:hover { background: #e53e3e; }
         .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-        .draft-list { max-height: 500px; overflow-y: auto; }
-        .draft-item { background: #f7fafc; border-left: 4px solid #667eea; padding: 15px; margin-bottom: 15px; border-radius: 5px; transition: all 0.3s; }
-        .draft-item:hover { background: #edf2f7; transform: translateX(5px); }
-        .draft-item.locked { border-left-color: #f56565; background: #fff5f5; }
-        .draft-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-        .draft-title { font-weight: bold; font-size: 16px; color: #2d3748; }
-        .draft-status { padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: bold; }
-        .status-available { background: #c6f6d5; color: #22543d; }
-        .status-locked { background: #fed7d7; color: #742a2a; }
-        .draft-content { color: #4a5568; margin-bottom: 10px; font-size: 14px; line-height: 1.5; }
-        .draft-meta { font-size: 12px; color: #718096; }
-        .draft-actions { display: flex; gap: 10px; margin-top: 10px; }
-        .draft-actions .btn { padding: 6px 12px; font-size: 12px; }
-        .message { padding: 15px; border-radius: 5px; margin-bottom: 15px; font-weight: bold; }
-        .message-success { background: #c6f6d5; color: #22543d; border-left: 4px solid #48bb78; }
-        .message-error { background: #fed7d7; color: #742a2a; border-left: 4px solid #f56565; }
-        .form-actions { display: flex; gap: 10px; }
-        .hidden { display: none; }
-        @media (max-width: 768px) { .main-content { grid-template-columns: 1fr; } }
+        
+        .draft-item {
+            background: #f7fafc;
+            border-left: 4px solid #667eea;
+            padding: 15px;
+            margin-bottom: 15px;
+            border-radius: 5px;
+        }
+        
+        .draft-item.published {
+            border-left-color: #48bb78;
+            background: #f0fff4;
+        }
+        
+        .draft-item.draft {
+            border-left-color: #ed8936;
+            background: #fffaf0;
+        }
+        
+        .draft-status {
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        
+        .status-draft { background: #feebc8; color: #7c2d12; }
+        .status-published { background: #c6f6d5; color: #22543d; }
+        
+        .message {
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 15px;
+            font-weight: bold;
+        }
+        
+        .message-success {
+            background: #c6f6d5;
+            color: #22543d;
+            border-left: 4px solid #48bb78;
+        }
+        
+        .message-error {
+            background: #fed7d7;
+            color: #742a2a;
+            border-left: 4px solid #f56565;
+        }
     </style>
 </head>
 <body>
     <div class="container">
         <div class="header">
-            <h1>🔐 Redis分布式锁演示</h1>
-            <p>草稿管理系统 - 多用户协同编辑</p>
+            <h1>表单自动保存系统</h1>
+            <p>防止异地登录导致数据丢失 - Redis分布式锁保障</p>
         </div>
 
         <div class="user-selector">
-            <label for="currentUser">当前用户:</label>
-            <select id="currentUser">
-                <option value="user1">用户1 (Alice)</option>
-                <option value="user2">用户2 (Bob)</option>
-                <option value="user3">用户3 (Charlie)</option>
-            </select>
+            <div>
+                <label for="currentUser">当前登录账号:</label>
+                <select id="currentUser">
+                    <option value="tester01">测试人员01</option>
+                    <option value="tester02">测试人员02</option>
+                    <option value="manager">测试经理</option>
+                </select>
+            </div>
+            <div class="auto-save-indicator" id="saveIndicator">
+                <span>💾</span>
+                <span id="saveText">自动保存已启用</span>
+            </div>
         </div>
 
         <div class="main-content">
             <div class="panel">
-                <h2 id="formTitle">📝 创建新草稿</h2>
+                <h2>📝 填写表单</h2>
                 <div id="formMessage"></div>
-                <form id="mainForm">
-                    <div class="form-group">
-                        <label for="draftTitle">标题</label>
-                        <input type="text" id="draftTitle" placeholder="请输入草稿标题" required>
-                    </div>
-                    <div class="form-group">
-                        <label for="draftContent">内容</label>
-                        <textarea id="draftContent" placeholder="请输入草稿内容" required></textarea>
-                    </div>
-                    <div class="form-actions">
-                        <button type="submit" id="submitButton" class="btn btn-primary">创建草稿</button>
-                        <button type="button" id="cancelButton" class="btn btn-warning hidden" onclick="cancelEdit()">取消编辑</button>
-                    </div>
-                </form>
+                <div class="form-group">
+                    <label for="draftTitle">表单标题</label>
+                    <input type="text" id="draftTitle" placeholder="输入后会自动保存...">
+                </div>
+                <div class="form-group">
+                    <label for="draftContent">表单内容</label>
+                    <textarea id="draftContent" placeholder="输入后会自动保存..."></textarea>
+                </div>
+                <div style="display: flex; gap: 10px; align-items: center;">
+                    <button class="btn btn-success" onclick="submitForm()">提交表单</button>
+                    <button class="btn btn-warning" onclick="clearForm()">清空</button>
+                    <span id="draftInfo" style="color: #718096; font-size: 12px;"></span>
+                </div>
             </div>
 
             <div class="panel">
-                <h2>📋 草稿列表</h2>
-                <button class="btn btn-success" onclick="loadDrafts()" style="margin-bottom: 15px;">刷新列表</button>
-                <div class="draft-list" id="draftList">
-                    <p style="text-align: center; color: #718096;">暂无草稿</p>
+                <h2>📋 表单记录</h2>
+                <button class="btn btn-success" onclick="loadDrafts()" style="margin-bottom: 15px;">刷新</button>
+                <div style="max-height: 500px; overflow-y: auto;" id="draftList">
+                    <p style="text-align: center; color: #718096;">暂无记录</p>
                 </div>
             </div>
         </div>
     </div>
 
     <script>
-        const API_BASE = 'http://localhost:8080/api/drafts';
+        const API_BASE = 'http://138.2.115.35:8080/api/drafts';
         let currentDraftId = null;
-
-        // --- DOM Elements ---
-        const formTitleEl = document.getElementById('formTitle');
-        const mainFormEl = document.getElementById('mainForm');
-        const draftTitleEl = document.getElementById('draftTitle');
-        const draftContentEl = document.getElementById('draftContent');
-        const submitButtonEl = document.getElementById('submitButton');
-        const cancelButtonEl = document.getElementById('cancelButton');
+        let lastSavedContent = '';
+        let autoSaveTimer = null;
 
         function getCurrentUser() {
             return document.getElementById('currentUser').value;
         }
 
-        function showMessage(elementId, message, isError = false) {
-            const el = document.getElementById(elementId);
-            el.innerHTML = `<div class="message ${isError ? 'message-error' : 'message-success'}">${message}</div>`;
+        function showMessage(msg, isError = false) {
+            const el = document.getElementById('formMessage');
+            el.innerHTML = `<div class="message ${isError ? 'message-error' : 'message-success'}">${msg}</div>`;
             setTimeout(() => el.innerHTML = '', 3000);
         }
-        
-        function resetFormToCreateMode() {
-            currentDraftId = null;
-            mainFormEl.reset();
-            formTitleEl.innerText = '📝 创建新草稿';
-            submitButtonEl.innerText = '创建草稿';
-            cancelButtonEl.classList.add('hidden');
-        }
 
-        async function submitForm(e) {
-            e.preventDefault();
-            const userId = getCurrentUser();
-            const title = draftTitleEl.value;
-            const content = draftContentEl.value;
-
-            // If currentDraftId exists, we are in EDIT mode, otherwise CREATE mode
-            if (currentDraftId) {
-                // --- UPDATE LOGIC ---
-                try {
-                    const response = await fetch(`${API_BASE}/${currentDraftId}?userId=${userId}`, {
-                        method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ title, content })
-                    });
-                    const result = await response.json();
-                    if (result.success) {
-                        showMessage('formMessage', '草稿更新成功!');
-                        await unlockDraft(currentDraftId); // Unlock after successful save
-                    } else {
-                        showMessage('formMessage', result.message, true);
-                    }
-                } catch (error) {
-                    showMessage('formMessage', '更新失败: ' + error.message, true);
-                }
-            } else {
-                // --- CREATE LOGIC ---
-                try {
-                    const response = await fetch(API_BASE, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ userId, title, content })
-                    });
-                    const result = await response.json();
-                    if (result.success) {
-                        showMessage('formMessage', '草稿创建成功!');
-                        mainFormEl.reset();
-                        loadDrafts();
-                    } else {
-                        showMessage('formMessage', result.message, true);
-                    }
-                } catch (error) {
-                    showMessage('formMessage', '创建失败: ' + error.message, true);
-                }
+        function updateSaveIndicator(status) {
+            const indicator = document.getElementById('saveIndicator');
+            const text = document.getElementById('saveText');
+            indicator.className = 'auto-save-indicator';
+            
+            if (status === 'saving') {
+                indicator.className += ' saving';
+                text.textContent = '正在保存...';
+            } else if (status === 'saved') {
+                indicator.className += ' saved';
+                text.textContent = '已保存';
+                setTimeout(() => {
+                    indicator.className = 'auto-save-indicator';
+                    text.textContent = '自动保存已启用';
+                }, 2000);
             }
         }
 
+        // 自动保存核心函数
+        async function autoSave() {
+            const userId = getCurrentUser();
+            const title = document.getElementById('draftTitle').value.trim();
+            const content = document.getElementById('draftContent').value.trim();
+
+            if ((!title && !content) || (title + content === lastSavedContent)) {
+                return;
+            }
+
+            updateSaveIndicator('saving');
+            lastSavedContent = title + content;
+
+            try {
+                if (!currentDraftId) {
+                    // 创建新草稿
+                    const res = await fetch(API_BASE, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ 
+                            userId, 
+                            title: title || '未命名表单', 
+                            content 
+                        })
+                    });
+                    const result = await res.json();
+                    if (result.success) {
+                        currentDraftId = result.data.id;
+                        updateSaveIndicator('saved');
+                        document.getElementById('draftInfo').textContent = `草稿ID: ${currentDraftId}`;
+                        loadDrafts();
+                    }
+                } else {
+                    // 更新现有草稿
+                    const res = await fetch(`${API_BASE}/${currentDraftId}?userId=${userId}`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ title: title || '未命名表单', content })
+                    });
+                    const result = await res.json();
+                    if (result.success) {
+                        updateSaveIndicator('saved');
+                        loadDrafts();
+                    } else {
+                        currentDraftId = null;
+                        document.getElementById('draftInfo').textContent = '';
+                    }
+                }
+            } catch (error) {
+                console.error('自动保存失败:', error);
+            }
+        }
+
+        // 输入防抖
+        function scheduleAutoSave() {
+            if (autoSaveTimer) clearTimeout(autoSaveTimer);
+            autoSaveTimer = setTimeout(autoSave, 2000);
+        }
+
+        document.getElementById('draftTitle').addEventListener('input', scheduleAutoSave);
+        document.getElementById('draftContent').addEventListener('input', scheduleAutoSave);
+
+        // 提交表单(发布)
+        async function submitForm() {
+            if (!currentDraftId) {
+                showMessage('请先输入内容,系统会自动保存', true);
+                return;
+            }
+
+            const userId = getCurrentUser();
+            try {
+                const res = await fetch(`${API_BASE}/${currentDraftId}/publish?userId=${userId}`, {
+                    method: 'POST'
+                });
+                const result = await res.json();
+                if (result.success) {
+                    showMessage('表单提交成功!');
+                    clearForm();
+                    loadDrafts();
+                } else {
+                    showMessage(result.message, true);
+                }
+            } catch (error) {
+                showMessage('提交失败: ' + error.message, true);
+            }
+        }
+
+        // 清空表单
+        function clearForm() {
+            document.getElementById('draftTitle').value = '';
+            document.getElementById('draftContent').value = '';
+            currentDraftId = null;
+            lastSavedContent = '';
+            document.getElementById('draftInfo').textContent = '';
+        }
+
+        // 恢复未完成的草稿
+        async function restoreDraft() {
+            const userId = getCurrentUser();
+            try {
+                const res = await fetch(`${API_BASE}/user/${userId}/latest-unpublished`);
+                const result = await res.json();
+                if (result.success && result.data) {
+                    const draft = result.data;
+                    document.getElementById('draftTitle').value = draft.title;
+                    document.getElementById('draftContent').value = draft.content;
+                    currentDraftId = draft.id;
+                    lastSavedContent = draft.title + draft.content;
+                    document.getElementById('draftInfo').textContent = `草稿ID: ${draft.id} (已恢复)`;
+                    showMessage('已恢复上次未提交的表单');
+                }
+            } catch (error) {
+                console.error('恢复草稿失败:', error);
+            }
+        }
+
+        // 加载表单列表
         async function loadDrafts() {
             try {
-                const response = await fetch(API_BASE);
-                const result = await response.json();
+                const res = await fetch(API_BASE);
+                const result = await res.json();
                 if (!result.success) return;
 
                 const drafts = result.data;
                 const listEl = document.getElementById('draftList');
+
                 if (drafts.length === 0) {
-                    listEl.innerHTML = '<p style="text-align: center; color: #718096;">暂无草稿</p>';
+                    listEl.innerHTML = '<p style="text-align: center; color: #718096;">暂无记录</p>';
                     return;
                 }
 
-                listEl.innerHTML = drafts.map(draft => `
-                    <div class="draft-item ${draft.lockedBy ? 'locked' : ''}">
-                        <div class="draft-header">
-                            <div class="draft-title">${draft.title}</div>
-                            <div class="draft-status ${draft.lockedBy ? 'status-locked' : 'status-available'}">
-                                ${draft.lockedBy ? '🔒 锁定中' : '✅ 可编辑'}
-                            </div>
+                listEl.innerHTML = drafts.map(d => `
+                    <div class="draft-item ${d.lockedBy ? 'published' : 'draft'}">
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 10px;">
+                            <strong>${d.title}</strong>
+                            <span class="draft-status ${d.lockedBy ? 'status-published' : 'status-draft'}">
+                                ${d.lockedBy ? '✅ 已提交' : '📝 草稿'}
+                            </span>
                         </div>
-                        <div class="draft-content">${draft.content.substring(0, 100)}${draft.content.length > 100 ? '...' : ''}</div>
-                        <div class="draft-meta">
-                            作者: ${draft.userId} | 
-                            ${draft.lockedBy ? '锁定者: ' + draft.lockedBy + ' | ' : ''}
-                            更新时间: ${new Date(draft.updateTime).toLocaleString()}
+                        <div style="color: #4a5568; margin-bottom: 10px;">
+                            ${d.content.substring(0, 100)}${d.content.length > 100 ? '...' : ''}
                         </div>
-                        <div class="draft-actions">
-                            <button class="btn btn-primary" onclick="switchToEditMode('${draft.id}')" 
-                                ${draft.lockedBy && draft.lockedBy !== getCurrentUser() ? 'disabled' : ''}>
-                                ${draft.lockedBy === getCurrentUser() ? '正在编辑' : '编辑'}
+                        <div style="font-size: 12px; color: #718096;">
+                            作者: ${d.userId} | 更新: ${new Date(d.updateTime).toLocaleString()}
+                        </div>
+                        <div style="margin-top: 10px; display: flex; gap: 10px;">
+                            <button class="btn btn-primary" style="padding: 6px 12px; font-size: 12px;" 
+                                onclick="continueEdit('${d.id}')" ${d.lockedBy ? 'disabled' : ''}>
+                                继续编辑
                             </button>
-                            <button class="btn btn-danger" onclick="deleteDraft('${draft.id}')"
-                                ${draft.lockedBy ? 'disabled' : ''}>
+                            <button class="btn btn-danger" style="padding: 6px 12px; font-size: 12px;" 
+                                onclick="deleteDraft('${d.id}')" 
+                                ${d.userId !== getCurrentUser() ? 'disabled' : ''}>
                                 删除
                             </button>
                         </div>
                     </div>
                 `).join('');
             } catch (error) {
-                console.error('加载草稿失败:', error);
+                console.error('加载列表失败:', error);
             }
         }
 
-        async function switchToEditMode(draftId) {
-            const userId = getCurrentUser();
+        // 继续编辑
+        async function continueEdit(draftId) {
             try {
-                const response = await fetch(`${API_BASE}/${draftId}/lock?userId=${userId}`, { method: 'POST' });
-                const result = await response.json();
-
-                if (result.success) {
-                    currentDraftId = draftId;
-                    const draft = result.data;
-                    
-                    // Populate the form with draft data
-                    draftTitleEl.value = draft.title;
-                    draftContentEl.value = draft.content;
-
-                    // Update UI to edit mode
-                    formTitleEl.innerText = '✏️ 编辑草稿';
-                    submitButtonEl.innerText = '💾 更新草稿';
-                    cancelButtonEl.classList.remove('hidden');
-
-                    showMessage('formMessage', '草稿已锁定, 请开始编辑.');
-                    formTitleEl.scrollIntoView({ behavior: 'smooth' });
+                const res = await fetch(API_BASE);
+                const result = await res.json();
+                const draft = result.data.find(d => d.id === draftId);
+                
+                if (draft && draft.userId === getCurrentUser() && !draft.lockedBy) {
+                    document.getElementById('draftTitle').value = draft.title;
+                    document.getElementById('draftContent').value = draft.content;
+                    currentDraftId = draft.id;
+                    lastSavedContent = draft.title + draft.content;
+                    document.getElementById('draftInfo').textContent = `草稿ID: ${draftId}`;
+                    showMessage('草稿已加载');
                 } else {
-                    alert(result.message);
-                    loadDrafts(); // Refresh list to show correct lock status
+                    showMessage('无法编辑此表单', true);
                 }
             } catch (error) {
-                alert('锁定失败: ' + error.message);
-            }
-        }
-        
-        async function cancelEdit() {
-            if (!currentDraftId) return;
-            await unlockDraft(currentDraftId);
-        }
-
-        async function unlockDraft(draftId) {
-            if (!draftId) return;
-            const userId = getCurrentUser();
-            try {
-                await fetch(`${API_BASE}/${draftId}/unlock?userId=${userId}`, { method: 'POST' });
-                // No matter what, reset the form and reload drafts
-            } catch (error) {
-                console.error('解锁失败 (可能已自动过期):', error.message);
-            } finally {
-                resetFormToCreateMode();
-                loadDrafts();
+                showMessage('加载失败: ' + error.message, true);
             }
         }
 
+        // 删除
         async function deleteDraft(draftId) {
-            if (!confirm('确定要删除这个草稿吗?')) return;
+            if (!confirm('确定要删除吗?')) return;
+
             const userId = getCurrentUser();
             try {
-                const response = await fetch(`${API_BASE}/${draftId}?userId=${userId}`, { method: 'DELETE' });
-                const result = await response.json();
+                const res = await fetch(`${API_BASE}/${draftId}?userId=${userId}`, {
+                    method: 'DELETE'
+                });
+                const result = await res.json();
                 if (result.success) {
+                    if (currentDraftId === draftId) clearForm();
                     loadDrafts();
                 } else {
-                    alert(result.message);
+                    showMessage(result.message, true);
                 }
             } catch (error) {
-                alert('删除失败: ' + error.message);
+                showMessage('删除失败: ' + error.message, true);
             }
         }
 
-        // --- Event Listeners ---
-        mainFormEl.addEventListener('submit', submitForm);
-
+        // 切换账号
         document.getElementById('currentUser').addEventListener('change', () => {
-            // If user switches while editing, cancel the edit
-            if (currentDraftId) {
-                cancelEdit();
-            }
+            clearForm();
+            restoreDraft();
             loadDrafts();
         });
 
-        // --- Initial Load ---
-        loadDrafts();
+        // 页面加载
+        window.addEventListener('load', () => {
+            restoreDraft();
+            loadDrafts();
+        });
+
         setInterval(loadDrafts, 5000);
     </script>
 </body>

@@ -51,20 +51,22 @@ public class DraftService {
     }
 
     /**
-     * 更新草稿
+     * 更新草稿(支持自动保存,无需锁定)
      */
     public Draft updateDraft(String draftId, String userId, String title, String content) {
-        if (!lockService.isLocked(draftId)) {
-            throw new RuntimeException("请先锁定草稿再进行编辑");
-        }
-
         Draft draft = draftRepository.findById(draftId);
         if (draft == null) {
             throw new RuntimeException("草稿不存在: " + draftId);
         }
 
-        if (!userId.equals(draft.getLockedBy())) {
+        // 只有草稿作者才能更新
+        if (!userId.equals(draft.getUserId())) {
             throw new RuntimeException("您没有权限编辑此草稿");
+        }
+
+        // 如果草稿已被锁定(已发布),不允许自动保存更新
+        if (draft.getLockedBy() != null && !userId.equals(draft.getLockedBy())) {
+            throw new RuntimeException("草稿已被其他用户锁定");
         }
 
         draft.setTitle(title);
@@ -73,6 +75,55 @@ public class DraftService {
 
         log.info("更新草稿: id={}, userId={}", draftId, userId);
         return draftRepository.save(draft);
+    }
+
+    /**
+     * 发布草稿(加锁保证幂等性)
+     */
+    public Draft publishDraft(String draftId, String userId) {
+        Draft draft = draftRepository.findById(draftId);
+        if (draft == null) {
+            throw new RuntimeException("草稿不存在: " + draftId);
+        }
+
+        if (!userId.equals(draft.getUserId())) {
+            throw new RuntimeException("您没有权限发布此草稿");
+        }
+
+        // 如果已经被锁定,说明已发布
+        if (draft.getLockedBy() != null) {
+            throw new RuntimeException("草稿已被发布,请勿重复提交");
+        }
+
+        // 尝试加锁(防止重复提交)
+        boolean locked = lockService.tryLock(draftId, userId);
+        if (!locked) {
+            throw new RuntimeException("草稿正在被处理中,请稍后再试");
+        }
+
+        try {
+            draft.setLockedBy(userId);
+            draft.setLockTime(LocalDateTime.now());
+            draftRepository.save(draft);
+            
+            log.info("发布草稿: id={}, userId={}", draftId, userId);
+            return draft;
+        } catch (Exception e) {
+            // 发布失败,释放锁
+            lockService.unlock(draftId, userId);
+            throw e;
+        }
+    }
+
+    /**
+     * 获取用户最新的未发布草稿
+     */
+    public Draft getLatestUnpublishedDraft(String userId) {
+        List<Draft> userDrafts = draftRepository.findByUserId(userId);
+        return userDrafts.stream()
+                .filter(draft -> draft.getLockedBy() == null)
+                .max((d1, d2) -> d1.getUpdateTime().compareTo(d2.getUpdateTime()))
+                .orElse(null);
     }
 
     /**
@@ -121,12 +172,5 @@ public class DraftService {
         lockService.forceUnlock(draftId);
         draftRepository.deleteById(draftId);
         log.info("删除草稿: id={}, userId={}", draftId, userId);
-    }
-
-    /**
-     * 检查草稿是否被锁定
-     */
-    public boolean isDraftLocked(String draftId) {
-        return lockService.isLocked(draftId);
     }
 }
