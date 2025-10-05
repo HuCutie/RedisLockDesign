@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Service
@@ -14,59 +15,68 @@ public class DraftService {
 
     private final DraftRepository draftRepository;
     private final LockService lockService;
+    private final ConcurrentHashMap<String, String> userLockTokens = new ConcurrentHashMap<>();
 
     public DraftService(DraftRepository draftRepository, LockService lockService) {
         this.draftRepository = draftRepository;
         this.lockService = lockService;
     }
 
-    /**
-     * 创建草稿
-     */
     public Draft createDraft(Draft draft) {
         log.info("创建草稿: userId={}, title={}", draft.getUserId(), draft.getTitle());
         return draftRepository.save(draft);
     }
 
-    /**
-     * 获取草稿(尝试加锁)
-     */
-    public Draft getDraftWithLock(String draftId, String userId) {
+    public Draft startEdit(String draftId, String userId) {
         Draft draft = draftRepository.findById(draftId);
         if (draft == null) {
             throw new RuntimeException("草稿不存在: " + draftId);
         }
 
-        boolean locked = lockService.tryLock(draftId, userId);
-        if (locked) {
-            draft.setLockedBy(userId);
-            draft.setLockTime(LocalDateTime.now());
-            draftRepository.save(draft);
-        } else {
-            Draft lockedDraft = draftRepository.findById(draftId);
-            throw new RuntimeException("草稿正在被用户 " + lockedDraft.getLockedBy() + " 编辑");
+        if (!userId.equals(draft.getUserId())) {
+            throw new RuntimeException("无权编辑此草稿");
         }
 
+        String currentHolder = lockService.getLockHolder(draftId);
+        if (currentHolder != null && !currentHolder.equals(userId)) {
+            throw new RuntimeException("草稿正在被用户 " + currentHolder + " 编辑中");
+        }
+
+        String lockToken = lockService.tryLock(draftId, userId);
+        if (lockToken == null) {
+            throw new RuntimeException("无法获取编辑锁,请稍后再试");
+        }
+
+        String tokenKey = userId + ":" + draftId;
+        userLockTokens.put(tokenKey, lockToken);
+
+        draft.setLockedBy(userId);
+        draft.setLockTime(LocalDateTime.now());
+        draftRepository.save(draft);
+
+        log.info("用户 {} 开始编辑草稿 {}", userId, draftId);
         return draft;
     }
 
-    /**
-     * 更新草稿(支持自动保存,无需锁定)
-     */
     public Draft updateDraft(String draftId, String userId, String title, String content) {
         Draft draft = draftRepository.findById(draftId);
         if (draft == null) {
             throw new RuntimeException("草稿不存在: " + draftId);
         }
 
-        // 只有草稿作者才能更新
         if (!userId.equals(draft.getUserId())) {
             throw new RuntimeException("您没有权限编辑此草稿");
         }
 
-        // 如果草稿已被锁定(已发布),不允许自动保存更新
-        if (draft.getLockedBy() != null && !userId.equals(draft.getLockedBy())) {
-            throw new RuntimeException("草稿已被其他用户锁定");
+        String tokenKey = userId + ":" + draftId;
+        String lockToken = userLockTokens.get(tokenKey);
+
+        if (lockToken != null) {
+            boolean renewed = lockService.renewLock(draftId, lockToken);
+            if (!renewed) {
+                userLockTokens.remove(tokenKey);
+                throw new RuntimeException("锁已过期,编辑权限已失效");
+            }
         }
 
         draft.setTitle(title);
@@ -77,9 +87,6 @@ public class DraftService {
         return draftRepository.save(draft);
     }
 
-    /**
-     * 发布草稿(加锁保证幂等性)
-     */
     public Draft publishDraft(String draftId, String userId) {
         Draft draft = draftRepository.findById(draftId);
         if (draft == null) {
@@ -90,34 +97,59 @@ public class DraftService {
             throw new RuntimeException("您没有权限发布此草稿");
         }
 
-        // 如果已经被锁定,说明已发布
         if (draft.getLockedBy() != null) {
             throw new RuntimeException("草稿已被发布,请勿重复提交");
         }
 
-        // 尝试加锁(防止重复提交)
-        boolean locked = lockService.tryLock(draftId, userId);
-        if (!locked) {
-            throw new RuntimeException("草稿正在被处理中,请稍后再试");
+        String tokenKey = userId + ":" + draftId;
+        String lockToken = userLockTokens.get(tokenKey);
+
+        if (lockToken == null) {
+            lockToken = lockService.tryLock(draftId, userId);
+            if (lockToken == null) {
+                throw new RuntimeException("无法获取发布锁");
+            }
+            userLockTokens.put(tokenKey, lockToken);
         }
 
-        try {
-            draft.setLockedBy(userId);
-            draft.setLockTime(LocalDateTime.now());
-            draftRepository.save(draft);
-            
-            log.info("发布草稿: id={}, userId={}", draftId, userId);
-            return draft;
-        } catch (Exception e) {
-            // 发布失败,释放锁
-            lockService.unlock(draftId, userId);
-            throw e;
+        draft.setLockedBy(userId);
+        draft.setLockTime(LocalDateTime.now());
+        Draft published = draftRepository.save(draft);
+
+        lockService.unlock(draftId, lockToken);
+        userLockTokens.remove(tokenKey);
+
+        log.info("发布草稿: id={}, userId={}", draftId, userId);
+        return published;
+    }
+
+    public void releaseDraft(String draftId, String userId) {
+        String tokenKey = userId + ":" + draftId;
+        String lockToken = userLockTokens.get(tokenKey);
+
+        if (lockToken != null) {
+            lockService.unlock(draftId, lockToken);
+            userLockTokens.remove(tokenKey);
+
+            Draft draft = draftRepository.findById(draftId);
+            if (draft != null) {
+                draft.setLockedBy(null);
+                draft.setLockTime(null);
+                draftRepository.save(draft);
+            }
+
+            log.info("释放草稿锁: id={}, userId={}", draftId, userId);
         }
     }
 
-    /**
-     * 获取用户最新的未发布草稿
-     */
+    public List<Draft> getUserDrafts(String userId) {
+        return draftRepository.findByUserId(userId);
+    }
+
+    public List<Draft> getAllDrafts() {
+        return draftRepository.findAll();
+    }
+
     public Draft getLatestUnpublishedDraft(String userId) {
         List<Draft> userDrafts = draftRepository.findByUserId(userId);
         return userDrafts.stream()
@@ -126,38 +158,6 @@ public class DraftService {
                 .orElse(null);
     }
 
-    /**
-     * 释放草稿锁
-     */
-    public void releaseDraft(String draftId, String userId) {
-        Draft draft = draftRepository.findById(draftId);
-        if (draft != null) {
-            draft.setLockedBy(null);
-            draft.setLockTime(null);
-            draftRepository.save(draft);
-        }
-
-        lockService.unlock(draftId, userId);
-        log.info("释放草稿锁: id={}, userId={}", draftId, userId);
-    }
-
-    /**
-     * 获取用户的草稿列表
-     */
-    public List<Draft> getUserDrafts(String userId) {
-        return draftRepository.findByUserId(userId);
-    }
-
-    /**
-     * 获取所有草稿
-     */
-    public List<Draft> getAllDrafts() {
-        return draftRepository.findAll();
-    }
-
-    /**
-     * 删除草稿
-     */
     public void deleteDraft(String draftId, String userId) {
         Draft draft = draftRepository.findById(draftId);
         if (draft == null) {
@@ -168,9 +168,12 @@ public class DraftService {
             throw new RuntimeException("您没有权限删除此草稿");
         }
 
-        // 强制释放锁
         lockService.forceUnlock(draftId);
         draftRepository.deleteById(draftId);
         log.info("删除草稿: id={}, userId={}", draftId, userId);
+    }
+
+    public boolean isDraftLocked(String draftId) {
+        return lockService.isLocked(draftId);
     }
 }
